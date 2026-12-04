@@ -14,8 +14,8 @@ local LAND_SLOT = "idle" -- qué animación del pack Hero Landing se usa al ater
 local OVERRIDE = { flyIdle = nil, flyRun = nil, land = nil }
 -- Controles por modo
 local KEYS = {
-    pc    = { on = Enum.KeyCode.Zero, off = Enum.KeyCode.E },
-    mando = { on = Enum.KeyCode.Nine, off = Enum.KeyCode.ButtonB },
+    pc    = { on = Enum.KeyCode.Q,       off = Enum.KeyCode.E },
+    mando = { on = Enum.KeyCode.ButtonX, off = Enum.KeyCode.ButtonB },
 }
 
 if _G.SupermanFlyCleanup then pcall(_G.SupermanFlyCleanup) end
@@ -101,8 +101,7 @@ hint.Font = Enum.Font.Gotham
 hint.TextSize = 12
 
 local function keyName(k)
-    local names = { Zero = "0", Nine = "9" }
-    return names[k.Name] or (k.Name:gsub("Button", ""))
+    return (k.Name:gsub("Button", ""))
 end
 
 local function refreshUI()
@@ -309,7 +308,7 @@ end)
 
 -- Teclas según el modo elegido (PC o Mando)
 inputConn = UIS.InputBegan:Connect(function(input, gp)
-    if gp and input.UserInputType ~= Enum.UserInputType.Gamepad1 then return end
+    if mode == "pc" and gp then return end
     local k = KEYS[mode]
     if input.KeyCode == k.on then
         startFly()
