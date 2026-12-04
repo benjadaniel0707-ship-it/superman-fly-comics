@@ -8,12 +8,20 @@ local camera = workspace.CurrentCamera
 -- CONFIG
 local FLY_BUNDLE = 19301911367966
 local LAND_BUNDLE = 105110321655892
-local SPEED = 60
+local SPEED = 70
 local LAND_SLOT = "idle" -- qué animación del pack Hero Landing se usa al aterrizar
 -- IDs manuales (opcional): si algo no carga, pon aquí el ID, ej: flyIdle = 123456
 local OVERRIDE = { flyIdle = nil, flyRun = nil, land = nil }
+-- Controles por modo
+local KEYS = {
+    pc    = { on = Enum.KeyCode.Zero, off = Enum.KeyCode.E },
+    mando = { on = Enum.KeyCode.Nine, off = Enum.KeyCode.ButtonB },
+}
 
 if _G.SupermanFlyCleanup then pcall(_G.SupermanFlyCleanup) end
+
+local mode = (UIS.GamepadEnabled and not UIS.KeyboardEnabled) and "mando" or "pc"
+local ready = false
 
 -- ========== GUI (aparece primero) ==========
 local parent = (gethui and gethui()) or game:GetService("CoreGui")
@@ -23,7 +31,7 @@ gui.Name = "SupermanFly"
 gui.ResetOnSpawn = false
 
 local menu = Instance.new("Frame", gui)
-menu.Size = UDim2.new(0, 210, 0, 104)
+menu.Size = UDim2.new(0, 210, 0, 132)
 menu.Position = UDim2.new(0.02, 0, 0.4, 0)
 menu.BackgroundColor3 = Color3.fromRGB(20, 30, 60)
 menu.BorderSizePixel = 0
@@ -57,9 +65,25 @@ end
 local minBtn = smallBtn("-", -58, Color3.fromRGB(70, 80, 120))
 local closeBtn = smallBtn("X", -30, Color3.fromRGB(190, 40, 50))
 
+-- Pestañas PC / Mando
+local function tabBtn(text, x)
+    local b = Instance.new("TextButton", menu)
+    b.Size = UDim2.new(0.5, -15, 0, 24)
+    b.Position = UDim2.new(x, x == 0 and 10 or 5, 0, 32)
+    b.Text = text
+    b.TextColor3 = Color3.new(1, 1, 1)
+    b.Font = Enum.Font.GothamBold
+    b.TextSize = 13
+    b.BorderSizePixel = 0
+    Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
+    return b
+end
+local pcTab = tabBtn("PC", 0)
+local mandoTab = tabBtn("Mando", 0.5)
+
 local btn = Instance.new("TextButton", menu)
 btn.Size = UDim2.new(1, -20, 0, 38)
-btn.Position = UDim2.new(0, 10, 0, 34)
+btn.Position = UDim2.new(0, 10, 0, 62)
 btn.Text = "Fly: OFF"
 btn.BackgroundColor3 = Color3.fromRGB(30, 70, 160)
 btn.TextColor3 = Color3.new(1, 1, 1)
@@ -70,12 +94,33 @@ Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
 
 local hint = Instance.new("TextLabel", menu)
 hint.Size = UDim2.new(1, 0, 0, 20)
-hint.Position = UDim2.new(0, 0, 0, 78)
+hint.Position = UDim2.new(0, 0, 0, 106)
 hint.BackgroundTransparency = 1
-hint.Text = "Cargando animaciones..."
 hint.TextColor3 = Color3.fromRGB(170, 180, 220)
 hint.Font = Enum.Font.Gotham
 hint.TextSize = 12
+
+local function keyName(k)
+    local names = { Zero = "0", Nine = "9" }
+    return names[k.Name] or (k.Name:gsub("Button", ""))
+end
+
+local function refreshUI()
+    local on = Color3.fromRGB(200, 30, 40)
+    local off = Color3.fromRGB(55, 65, 100)
+    pcTab.BackgroundColor3 = (mode == "pc") and on or off
+    mandoTab.BackgroundColor3 = (mode == "mando") and on or off
+    if not ready then
+        hint.Text = "Cargando animaciones..."
+    else
+        local k = KEYS[mode]
+        hint.Text = keyName(k.on) .. " = volar   |   " .. keyName(k.off) .. " = apagar"
+    end
+end
+refreshUI()
+
+pcTab.MouseButton1Click:Connect(function() mode = "pc" refreshUI() end)
+mandoTab.MouseButton1Click:Connect(function() mode = "mando" refreshUI() end)
 
 -- Logo flotante "S" (menú minimizado)
 local logo = Instance.new("TextButton", gui)
@@ -107,7 +152,6 @@ end)
 
 -- ========== Animaciones ==========
 local ids = {}
-local ready = false
 local tracks, current = {}, nil
 
 local function loadTracks(char)
@@ -135,12 +179,44 @@ local function play(name)
     if name and tracks[name] then tracks[name]:Play(0.2) end
 end
 
--- ========== Vuelo ==========
+-- ========== Lectura de movimiento (3 fuentes) ==========
 local controls
 pcall(function() controls = require(player.PlayerScripts.PlayerModule):GetControls() end)
 
+local function getMove(hum)
+    local cf = camera.CFrame
+
+    -- 1) Control module de Roblox (joystick / teclado / mando)
+    if controls then
+        local ok, v = pcall(function() return controls:GetMoveVector() end)
+        if ok and v and (v.X ~= 0 or v.Z ~= 0) then
+            return cf.RightVector * v.X + cf.LookVector * (-v.Z)
+        end
+    end
+
+    -- 2) MoveDirection del humanoide
+    local md = hum.MoveDirection
+    if md.Magnitude > 0.05 then
+        local look = Vector3.new(cf.LookVector.X, 0, cf.LookVector.Z)
+        local right = Vector3.new(cf.RightVector.X, 0, cf.RightVector.Z)
+        if look.Magnitude > 0.01 then look = look.Unit end
+        if right.Magnitude > 0.01 then right = right.Unit end
+        return cf.LookVector * md:Dot(look) + cf.RightVector * md:Dot(right)
+    end
+
+    -- 3) Teclas WASD
+    local x, z = 0, 0
+    if UIS:IsKeyDown(Enum.KeyCode.W) then z = z - 1 end
+    if UIS:IsKeyDown(Enum.KeyCode.S) then z = z + 1 end
+    if UIS:IsKeyDown(Enum.KeyCode.A) then x = x - 1 end
+    if UIS:IsKeyDown(Enum.KeyCode.D) then x = x + 1 end
+    return cf.RightVector * x + cf.LookVector * (-z)
+end
+
+-- ========== Vuelo ==========
 local flying, landed = false, false
 local bv, bg, conn, landConn, charConn, inputConn
+local startTime = 0
 
 local function cleanFly()
     if conn then conn:Disconnect() conn = nil end
@@ -148,21 +224,24 @@ local function cleanFly()
     if bg then bg:Destroy() bg = nil end
 end
 
+local function restoreHum()
+    local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+    if hum then hum.AutoRotate = true end
+end
+
 local function landNow()
     flying, landed = false, true
     cleanFly()
+    restoreHum()
     btn.Text = "Fly: OFF"
-    local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
-    if hum then hum.PlatformStand = false end
     play("land")
 end
 
 local function stopFly()
     flying = false
     cleanFly()
+    restoreHum()
     btn.Text = "Fly: OFF"
-    local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
-    if hum then hum.PlatformStand = false end
     play(nil)
 end
 
@@ -173,43 +252,54 @@ local function startFly()
     local hum = char and char:FindFirstChildOfClass("Humanoid")
     if not (hrp and hum) then return end
     flying, landed = true, false
+    startTime = tick()
     btn.Text = "Fly: ON"
-    hum.PlatformStand = true
+    hum.AutoRotate = false
 
-    bv = Instance.new("BodyVelocity", hrp)
+    -- pequeño impulso para despegar del suelo
+    hrp.CFrame = hrp.CFrame + Vector3.new(0, 3, 0)
+
+    bv = Instance.new("BodyVelocity")
     bv.MaxForce = Vector3.new(9e9, 9e9, 9e9)
     bv.Velocity = Vector3.zero
-    bg = Instance.new("BodyGyro", hrp)
+    bv.Parent = hrp
+    bg = Instance.new("BodyGyro")
     bg.MaxTorque = Vector3.new(9e9, 9e9, 9e9)
     bg.P = 9e4
+    bg.CFrame = hrp.CFrame
+    bg.Parent = hrp
 
     local params = RaycastParams.new()
     params.FilterType = Enum.RaycastFilterType.Exclude
     params.FilterDescendantsInstances = { char }
 
     conn = RunService.RenderStepped:Connect(function()
-        if not hrp.Parent then stopFly() return end
-        local cf = camera.CFrame
-        local mv = controls and controls:GetMoveVector() or Vector3.zero
-        local dir = cf.RightVector * mv.X + cf.LookVector * (-mv.Z)
-        local moving = dir.Magnitude > 0.1
-        local vel = moving and dir.Unit * SPEED or Vector3.zero
-        bv.Velocity = vel
+        local ok, err = pcall(function()
+            if not hrp.Parent then stopFly() return end
+            local dir = getMove(hum)
+            local moving = dir.Magnitude > 0.1
+            local vel = moving and dir.Unit * SPEED or Vector3.zero
 
-        local flat = Vector3.new(cf.LookVector.X, 0, cf.LookVector.Z)
-        if flat.Magnitude > 0.01 then
-            bg.CFrame = CFrame.lookAt(hrp.Position, hrp.Position + flat)
-        end
+            if bv then bv.Velocity = vel end
+            hrp.AssemblyLinearVelocity = vel
 
-        play(moving and "flyRun" or "flyIdle")
-
-        -- aterrizaje automático al bajar cerca del suelo
-        if vel.Y < -1 then
-            local dist = hum.HipHeight + hrp.Size.Y / 2 + 2
-            if workspace:Raycast(hrp.Position, Vector3.new(0, -dist, 0), params) then
-                landNow()
+            local cf = camera.CFrame
+            local flat = Vector3.new(cf.LookVector.X, 0, cf.LookVector.Z)
+            if bg and flat.Magnitude > 0.01 then
+                bg.CFrame = CFrame.lookAt(hrp.Position, hrp.Position + flat)
             end
-        end
+
+            play(moving and "flyRun" or "flyIdle")
+
+            -- aterrizaje automático al bajar cerca del suelo
+            if tick() - startTime > 1.5 and vel.Y < -1 then
+                local dist = hum.HipHeight + hrp.Size.Y / 2 + 2
+                if workspace:Raycast(hrp.Position, Vector3.new(0, -dist, 0), params) then
+                    landNow()
+                end
+            end
+        end)
+        if not ok then warn("[Supermanbenyi] error:", err) end
     end)
 end
 
@@ -217,12 +307,13 @@ btn.MouseButton1Click:Connect(function()
     if flying then stopFly() else startFly() end
 end)
 
--- Teclado: Q prende, E apaga
+-- Teclas según el modo elegido (PC o Mando)
 inputConn = UIS.InputBegan:Connect(function(input, gp)
-    if gp then return end
-    if input.KeyCode == Enum.KeyCode.Q then
+    if gp and input.UserInputType ~= Enum.UserInputType.Gamepad1 then return end
+    local k = KEYS[mode]
+    if input.KeyCode == k.on then
         startFly()
-    elseif input.KeyCode == Enum.KeyCode.E then
+    elseif input.KeyCode == k.off then
         if flying then stopFly() end
     end
 end)
@@ -304,5 +395,5 @@ task.spawn(function()
 
     if not gui.Parent then return end
     if player.Character then loadTracks(player.Character) end
-    hint.Text = "Q = volar   |   E = apagar"
+    refreshUI()
 end)
