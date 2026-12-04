@@ -26,6 +26,7 @@ local CONFIG = {
 	Accel      = 9,
 	Turn       = 16,
 	FovBoost   = 15,
+	StraightForward = true,   -- true: todos los modos van rectos al avanzar (W)
 }
 
 ---------------------------------------------------------------------
@@ -290,8 +291,8 @@ local slotSup  = newSlot(85846157880821,  "", true)        -- Pose de Superman
 local slotOne  = newSlot(102496329287916, "", true)        -- Volar a una mano
 local slotLand = newSlot(128579751790682, "", false, 5)    -- Viltrumite Hero Landing
 
-local LAND_MIN_FALL = 18   -- velocidad mínima de bajada para contar como "estrellarse"
-local LAND_DIST     = 6    -- distancia al suelo (studs) para disparar el emote
+local LAND_MIN_FALL = 10   -- velocidad mínima de bajada para contar como "estrellarse"
+local LAND_DIST     = 8    -- distancia al suelo (studs) para disparar el emote
 local LAND_COOLDOWN = 3
 local lastLand      = 0
 local rayParams     = RaycastParams.new()
@@ -299,24 +300,35 @@ rayParams.FilterType = Enum.RaycastFilterType.Exclude
 
 local LAND_AUTO_STOP = true   -- true: al aterrizar se apaga el vuelo solo
 
--- devuelve true si aterrizó (y ya disparó el emote)
+-- devuelve true si aterrizó (y ya disparó el emote). Vale para TODOS los modos de vuelo.
 local function checkLanding(root, vel)
 	if tick() - lastLand < LAND_COOLDOWN then return false end
-	if vel.Y > -LAND_MIN_FALL then return false end
+	local fallY = math.min(vel.Y, root.AssemblyLinearVelocity.Y)
+	if fallY > -LAND_MIN_FALL then return false end
+
 	rayParams.FilterDescendantsInstances = { player.Character }
+	-- 1) suelo justo debajo
 	local hit = workspace:Raycast(root.Position, Vector3.new(0, -LAND_DIST, 0), rayParams)
+	-- 2) suelo en la dirección en que vas (choque en diagonal)
+	if not hit and vel.Magnitude > 1 then
+		local h2 = workspace:Raycast(root.Position, vel.Unit * LAND_DIST, rayParams)
+		if h2 and h2.Normal.Y > 0.5 then hit = h2 end
+	end
 	if not hit then return false end
 	lastLand = tick()
 
 	if LAND_AUTO_STOP then
 		-- poner al personaje de pie sobre el suelo, conservando hacia dónde miraba
 		local hum = getHum()
+		local cam = workspace.CurrentCamera
 		local fwd = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
-		if fwd.Magnitude < 0.05 then fwd = Vector3.new(workspace.CurrentCamera.CFrame.LookVector.X, 0, workspace.CurrentCamera.CFrame.LookVector.Z) end
+		if fwd.Magnitude < 0.2 then fwd = Vector3.new(vel.X, 0, vel.Z) end
+		if fwd.Magnitude < 0.2 then fwd = Vector3.new(cam.CFrame.LookVector.X, 0, cam.CFrame.LookVector.Z) end
 		if fwd.Magnitude < 0.05 then fwd = Vector3.zAxis end
 		local up = (hum and hum.HipHeight or 2) + root.Size.Y / 2
+		local pos = hit.Position + Vector3.new(0, up, 0)
 		root.AssemblyLinearVelocity = Vector3.zero
-		root.CFrame = CFrame.lookAt(hit.Position + Vector3.new(0, up, 0), hit.Position + Vector3.new(0, up, 0) + fwd.Unit)
+		root.CFrame = CFrame.lookAt(pos, pos + fwd.Unit)
 	end
 
 	slotLand.once()
@@ -563,7 +575,7 @@ packBtn.MouseButton1Click:Connect(togglePack)
 
 new("TextLabel", {
 	Size = UDim2.new(1, -28, 0, 34), Position = UDim2.new(0, 14, 1, -50),
-	BackgroundTransparency = 1, Text = "WASD / pad  ·  Ctrl turbo  ·  E on  ·  Q off  ·  R punch  ·  G pack  ·  F menú",
+	BackgroundTransparency = 1, Text = "WASD / pad  ·  Ctrl turbo  ·  E on  ·  Q off  ·  R punch  ·  1 flash  ·  G pack  ·  F menú",
 	Font = Enum.Font.Gotham, TextSize = 11, TextColor3 = Color3.fromRGB(110, 125, 150), TextWrapped = true,
 }, panel)
 
@@ -782,12 +794,13 @@ oneBtn.MouseButton1Click:Connect(function()
 end)
 
 -- Velocidad Flash: casilla + barra de velocidad del personaje
-local showFlash, flashBtn = mkCheck("Velocidad Flash", 222)
-flashBtn.MouseButton1Click:Connect(function()
+local showFlash, flashBtn = mkCheck("Velocidad Flash [1]", 222)
+local function toggleFlash()
 	flashOn = not flashOn
 	showFlash(flashOn)
 	if not flashOn then stopFlash() end
-end)
+end
+flashBtn.MouseButton1Click:Connect(toggleFlash)
 
 local function mkSlider(y, minV, maxV, initV, labelFn, onChange)
 	local lbl = new("TextLabel", {
@@ -1029,8 +1042,12 @@ local function activate()
 		local m = MODES[activeMode]
 		local roll = m.Roll + (m.Spin and (tick() * 400) % 360 or 0)
 		local face = dir.Magnitude > 0.05 and dir.Unit or lv.VectorVelocity.Unit
+		-- al ir hacia adelante (W) todos los modos vuelan rectos como SUPERMAN
+		local pitch = m.Pitch
+		if CONFIG.StraightForward and held.W and not held.S then pitch = -90 end
 		if face.Magnitude > 0.05 then
-			local goal = CFrame.lookAt(Vector3.zero, face) * CFrame.Angles(math.rad(m.Pitch), 0, math.rad(roll))
+			local upv = math.abs(face.Y) > 0.98 and Vector3.xAxis or Vector3.yAxis
+			local goal = CFrame.lookAt(Vector3.zero, face, upv) * CFrame.Angles(math.rad(pitch), 0, math.rad(roll))
 			ao.CFrame = ao.CFrame:Lerp(goal, math.clamp(CONFIG.Turn * dt, 0, 1))
 		end
 	end)
@@ -1101,6 +1118,8 @@ table.insert(uiConns, UserInputService.InputBegan:Connect(function(input, proces
 		togglePack()
 	elseif input.KeyCode == Enum.KeyCode.R then
 		playPunch()
+	elseif input.KeyCode == Enum.KeyCode.One then
+		toggleFlash()
 	elseif map[input.KeyCode] then
 		held[map[input.KeyCode]] = true
 	else
