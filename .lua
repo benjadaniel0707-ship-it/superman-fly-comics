@@ -2,7 +2,7 @@
 --  MENÚ DE VUELO ESTILO SUPERMAN  ·  DELTA EXECUTOR
 --  + Animaciones del bundle "Superman Hero of Steel" (190121791298532)
 --  Ejecuta con Execute. Se reengancha solo al respawnear.
---  Tecla G = activar/desactivar el pack de animaciones.
+--  E = encender vuelo · Q = apagar vuelo · G = pack de animaciones.
 --=====================================================================
 
 if not game:IsLoaded() then game.Loaded:Wait() end
@@ -90,6 +90,8 @@ local function animIdFromAsset(id)
 	return "rbxassetid://" .. id
 end
 
+local toggleFly
+local refreshSwitch = function() end
 local flyEnabled, activeMode = false, 1
 local tracks, currentTrack = {}, nil
 local lv, ao, trail, attA, attB, loopConn
@@ -195,7 +197,7 @@ local gui = new("ScreenGui", {
 local toggleBtn = new("TextButton", {
 	Size = UDim2.fromOffset(150, 44), Position = UDim2.new(0.5, -75, 1, -70),
 	BackgroundColor3 = Color3.fromRGB(12, 16, 28), BackgroundTransparency = 0.15,
-	Text = "VUELO  [Q]", Font = Enum.Font.GothamBold, TextSize = 15,
+	Text = "VUELO  [E/Q]", Font = Enum.Font.GothamBold, TextSize = 15,
 	TextColor3 = Color3.fromRGB(120, 200, 255), AutoButtonColor = false,
 }, gui)
 corner(toggleBtn, 10) stroke(toggleBtn, Color3.fromRGB(60, 140, 255), 1.5, 0.3)
@@ -275,24 +277,11 @@ local function mkBtn(txt, x, parent, cb)
 	return b
 end
 
-local speedLabel = new("TextLabel", {
-	Size = UDim2.fromOffset(60, 26), Position = UDim2.fromOffset(46, 6),
-	BackgroundTransparency = 1, Text = "VEL: 120", Font = Enum.Font.GothamBold,
-	TextSize = 11, TextColor3 = Color3.fromRGB(140, 210, 255),
-}, bar)
-
-local function setSpeed(v)
-	CONFIG.BaseSpeed = math.clamp(v, 50, 500)
-	CONFIG.TurboSpeed = CONFIG.BaseSpeed * 2.5
-	speedLabel.Text = "VEL: " .. CONFIG.BaseSpeed
-end
-mkBtn("-", 6, bar, function() setSpeed(CONFIG.BaseSpeed - 20) end)
-mkBtn("+", 108, bar, function() setSpeed(CONFIG.BaseSpeed + 20) end)
 
 local trailOn = true
-local trailBtn = mkBtn("ESTELA", 152, bar, function() end)
-trailBtn.Size = UDim2.fromOffset(60, 26)
-trailBtn.TextSize = 10
+local trailBtn = mkBtn("ESTELA", 6, bar, function() end)
+trailBtn.Size = UDim2.fromOffset(136, 26)
+trailBtn.TextSize = 12
 trailBtn.TextColor3 = Color3.fromRGB(120, 255, 170)
 trailBtn.MouseButton1Click:Connect(function()
 	trailOn = not trailOn
@@ -300,9 +289,9 @@ trailBtn.MouseButton1Click:Connect(function()
 	if trail then trail.Enabled = trailOn end
 end)
 
-local packBtn = mkBtn("PACK", 218, bar, function() end)
-packBtn.Size = UDim2.fromOffset(60, 26)
-packBtn.TextSize = 10
+local packBtn = mkBtn("PACK", 150, bar, function() end)
+packBtn.Size = UDim2.fromOffset(136, 26)
+packBtn.TextSize = 12
 packBtn.TextColor3 = Color3.fromRGB(120, 255, 170)
 local function togglePack()
 	packEnabled = not packEnabled
@@ -313,9 +302,146 @@ packBtn.MouseButton1Click:Connect(togglePack)
 
 new("TextLabel", {
 	Size = UDim2.new(1, -28, 0, 34), Position = UDim2.new(0, 14, 1, -50),
-	BackgroundTransparency = 1, Text = "WASD / pad  ·  Ctrl turbo  ·  Q salir  ·  G pack",
+	BackgroundTransparency = 1, Text = "WASD / pad  ·  Ctrl turbo  ·  E on  ·  Q off  ·  G pack  ·  F menú",
 	Font = Enum.Font.Gotham, TextSize = 11, TextColor3 = Color3.fromRGB(110, 125, 150), TextWrapped = true,
 }, panel)
+
+
+---------------------------------------------------------------------
+-- MENÚ RÁPIDO: ON/OFF + VELOCIDAD (hasta 0.5 = lo más lento)
+---------------------------------------------------------------------
+local earlyConns = {}
+local MINSPD, MAXSPD = 0.5, 500
+
+local ctrl = new("Frame", {
+	Size = UDim2.fromOffset(260, 130), Position = UDim2.new(0.5, -130, 0, 56),
+	BackgroundColor3 = Color3.fromRGB(10, 13, 22), BackgroundTransparency = 0.1,
+}, gui)
+corner(ctrl, 12) stroke(ctrl, Color3.fromRGB(50, 120, 230), 1.5, 0.25)
+
+-- cabecera: título + minimizar/abrir + cerrar
+new("TextLabel", {
+	Size = UDim2.fromOffset(120, 26), Position = UDim2.fromOffset(12, 0),
+	BackgroundTransparency = 1, Text = "FLY MENU", Font = Enum.Font.GothamBold, TextSize = 12,
+	TextColor3 = Color3.fromRGB(140, 170, 210), TextXAlignment = Enum.TextXAlignment.Left,
+}, ctrl)
+
+local minBtn = new("TextButton", {
+	Size = UDim2.fromOffset(26, 20), Position = UDim2.fromOffset(196, 3),
+	BackgroundColor3 = Color3.fromRGB(30, 40, 60), Text = "-", Font = Enum.Font.GothamBold,
+	TextSize = 16, TextColor3 = Color3.new(1, 1, 1), AutoButtonColor = false,
+}, ctrl)
+corner(minBtn, 6)
+
+local xBtn = new("TextButton", {
+	Size = UDim2.fromOffset(26, 20), Position = UDim2.fromOffset(228, 3),
+	BackgroundColor3 = Color3.fromRGB(150, 40, 40), Text = "X", Font = Enum.Font.GothamBold,
+	TextSize = 13, TextColor3 = Color3.new(1, 1, 1), AutoButtonColor = false,
+}, ctrl)
+corner(xBtn, 6)
+
+local body = new("Frame", {
+	Size = UDim2.new(1, 0, 1, -26), Position = UDim2.fromOffset(0, 26), BackgroundTransparency = 1,
+}, ctrl)
+
+local minimized = false
+minBtn.MouseButton1Click:Connect(function()
+	minimized = not minimized
+	body.Visible = not minimized
+	ctrl.Size = UDim2.fromOffset(260, minimized and 26 or 130)
+	minBtn.Text = minimized and "+" or "-"
+end)
+xBtn.MouseButton1Click:Connect(function()
+	if getgenv and getgenv().FlyCleanup then getgenv().FlyCleanup() else gui:Destroy() end
+end)
+
+local onBtn = new("TextButton", {
+	Size = UDim2.fromOffset(116, 32), Position = UDim2.fromOffset(10, 8),
+	BackgroundColor3 = Color3.fromRGB(25, 45, 35), Text = "ON  [E]",
+	Font = Enum.Font.GothamBold, TextSize = 14, TextColor3 = Color3.new(1, 1, 1), AutoButtonColor = false,
+}, body)
+corner(onBtn, 8)
+
+local offBtn = new("TextButton", {
+	Size = UDim2.fromOffset(116, 32), Position = UDim2.fromOffset(134, 8),
+	BackgroundColor3 = Color3.fromRGB(150, 40, 40), Text = "OFF  [Q]",
+	Font = Enum.Font.GothamBold, TextSize = 14, TextColor3 = Color3.new(1, 1, 1), AutoButtonColor = false,
+}, body)
+corner(offBtn, 8)
+
+refreshSwitch = function()
+	onBtn.BackgroundColor3  = flyEnabled and Color3.fromRGB(30, 140, 80) or Color3.fromRGB(25, 45, 35)
+	offBtn.BackgroundColor3 = flyEnabled and Color3.fromRGB(60, 30, 30) or Color3.fromRGB(150, 40, 40)
+end
+onBtn.MouseButton1Click:Connect(function() if not flyEnabled then toggleFly() end end)
+offBtn.MouseButton1Click:Connect(function() if flyEnabled then toggleFly() end end)
+
+local speedLabel = new("TextLabel", {
+	Size = UDim2.fromOffset(240, 18), Position = UDim2.fromOffset(10, 46),
+	BackgroundTransparency = 1, Text = "VELOCIDAD: 120", Font = Enum.Font.GothamBold,
+	TextSize = 12, TextColor3 = Color3.fromRGB(140, 210, 255),
+}, body)
+
+local track = new("TextButton", {
+	Size = UDim2.fromOffset(168, 8), Position = UDim2.fromOffset(46, 77),
+	BackgroundColor3 = Color3.fromRGB(30, 40, 60), Text = "", AutoButtonColor = false,
+}, body)
+corner(track, 4)
+local fill = new("Frame", { Size = UDim2.fromScale(0, 1), BackgroundColor3 = Color3.fromRGB(60, 140, 255) }, track)
+corner(fill, 4)
+local knob = new("Frame", {
+	Size = UDim2.fromOffset(16, 16), Position = UDim2.new(0, -8, 0.5, -8),
+	BackgroundColor3 = Color3.fromRGB(235, 245, 255),
+}, track)
+corner(knob, 8)
+
+local sliderT = math.log(CONFIG.BaseSpeed / MINSPD) / math.log(MAXSPD / MINSPD)
+local function setSpeedT(t)
+	t = math.clamp(t, 0, 1)
+	sliderT = t
+	local v = MINSPD * (MAXSPD / MINSPD) ^ t
+	v = v < 10 and math.floor(v * 10 + 0.5) / 10 or math.floor(v + 0.5)
+	CONFIG.BaseSpeed = math.max(MINSPD, v)
+	CONFIG.TurboSpeed = CONFIG.BaseSpeed * 2.5
+	speedLabel.Text = "VELOCIDAD: " .. CONFIG.BaseSpeed .. (CONFIG.BaseSpeed <= MINSPD and "  (mínima)" or "")
+	fill.Size = UDim2.fromScale(t, 1)
+	knob.Position = UDim2.new(t, -8, 0.5, -8)
+end
+
+local function stepBtn(txt, x, delta)
+	local b = new("TextButton", {
+		Size = UDim2.fromOffset(30, 26), Position = UDim2.fromOffset(x, 68),
+		BackgroundColor3 = Color3.fromRGB(30, 40, 60), Text = txt, Font = Enum.Font.GothamBold,
+		TextSize = 16, TextColor3 = Color3.new(1, 1, 1), AutoButtonColor = false,
+	}, body)
+	corner(b, 6)
+	b.MouseButton1Click:Connect(function() setSpeedT(sliderT + delta) end)
+end
+stepBtn("-", 8, -0.01)
+stepBtn("+", 222, 0.01)
+
+local dragging = false
+local function dragTo(x)
+	local w = track.AbsoluteSize.X
+	if w > 0 then setSpeedT((x - track.AbsolutePosition.X) / w) end
+end
+track.InputBegan:Connect(function(i)
+	if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+		dragging = true
+		dragTo(i.Position.X)
+	end
+end)
+table.insert(earlyConns, UserInputService.InputChanged:Connect(function(i)
+	if dragging and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
+		dragTo(i.Position.X)
+	end
+end))
+table.insert(earlyConns, UserInputService.InputEnded:Connect(function(i)
+	if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+		dragging = false
+	end
+end))
+setSpeedT(sliderT)
 
 -- Controles táctiles
 local touch = new("Frame", {
@@ -383,6 +509,7 @@ local function activate()
 	local root, hum = getRoot(), getHum()
 	if not root or not hum or flyEnabled then return end
 	flyEnabled = true
+	refreshSwitch()
 
 	hum.AutoRotate = false
 	hum:ChangeState(Enum.HumanoidStateType.Physics)
@@ -487,6 +614,7 @@ end
 local function deactivate()
 	if not flyEnabled then return end
 	flyEnabled = false
+	refreshSwitch()
 	if loopConn then loopConn:Disconnect() loopConn = nil end
 	stopTrack() tracks = {}
 	stopPack()
@@ -509,7 +637,7 @@ local function deactivate()
 	end
 end
 
-local function toggleFly()
+toggleFly = function()
 	if flyEnabled then deactivate() else activate() end
 end
 
@@ -535,8 +663,10 @@ local map = {
 local uiConns = {}
 table.insert(uiConns, UserInputService.InputBegan:Connect(function(input, processed)
 	if processed then return end
-	if input.KeyCode == Enum.KeyCode.Q then
-		toggleFly()
+	if input.KeyCode == Enum.KeyCode.E then
+		if not flyEnabled then toggleFly() end
+	elseif input.KeyCode == Enum.KeyCode.Q then
+		if flyEnabled then toggleFly() end
 	elseif input.KeyCode == Enum.KeyCode.F then
 		panel.Visible = not panel.Visible
 	elseif input.KeyCode == Enum.KeyCode.G then
@@ -569,6 +699,7 @@ getgenv().FlyCleanup = function()
 	pcall(deactivate)
 	for _, c in ipairs(uiConns) do c:Disconnect() end
 	for _, c in ipairs(charConns) do c:Disconnect() end
+	for _, c in ipairs(earlyConns) do c:Disconnect() end
 	if gui then gui:Destroy() end
 	getgenv().FlyCleanup = nil
 end
