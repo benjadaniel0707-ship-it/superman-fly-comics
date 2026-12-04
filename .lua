@@ -1,398 +1,363 @@
+--[[
+	Superman fly anims
+	Basado en el script de coolcapidog (adaptado con GUI)
+
+	CÓMO USARLO (Roblox Studio):
+	1. Insertá un LocalScript dentro de StarterPlayer > StarterCharacterScripts
+	2. Pegá todo este código
+	3. Poné tus IDs de animación abajo (opcional)
+	4. Dale a Play
+
+	Controles:
+	  Q = prender el vuelo
+	  E = apagar el vuelo
+]]
+
+-- ================== CONFIGURACIÓN ==================
+local KEY_ON  = Enum.KeyCode.Q
+local KEY_OFF = Enum.KeyCode.E
+
+local HoverAnimID = "rbxassetid://"   -- animación al flotar quieto
+local FlyAnimID   = "rbxassetid://"   -- animación al volar en movimiento
+local WindSoundEnabled = true
+
+local Speed     = 100   -- velocidad inicial
+local SPEED_MIN = 25
+local SPEED_MAX = 500
+local SPEED_STEP = 25
+-- ===================================================
+
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
-local HttpService = game:GetService("HttpService")
+local TweenService = game:GetService("TweenService")
 local UIS = game:GetService("UserInputService")
+
 local player = Players.LocalPlayer
-local camera = workspace.CurrentCamera
+local Character = script.Parent
+local Humanoid = Character:WaitForChild("Humanoid")
+local Root = Character:WaitForChild("HumanoidRootPart")
+local Camera = workspace.CurrentCamera
 
--- CONFIG
-local FLY_BUNDLE = 19301911367966
-local LAND_BUNDLE = 105110321655892
-local SPEED = 70
-local LAND_SLOT = "idle" -- qué animación del pack Hero Landing se usa al aterrizar
--- IDs manuales (opcional): si algo no carga, pon aquí el ID, ej: flyIdle = 123456
-local OVERRIDE = { flyIdle = nil, flyRun = nil, land = nil }
--- Controles por modo
-local KEYS = {
-    pc    = { on = Enum.KeyCode.Q,       off = Enum.KeyCode.E },
-    mando = { on = Enum.KeyCode.ButtonX, off = Enum.KeyCode.ButtonB },
-}
+-- ============ OBJETOS DE VUELO (creados por código) ============
+local BodyVelocity = Instance.new("BodyVelocity")
+BodyVelocity.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
+BodyVelocity.Velocity = Vector3.zero
 
-if _G.SupermanFlyCleanup then pcall(_G.SupermanFlyCleanup) end
+local BodyGyro = Instance.new("BodyGyro")
+BodyGyro.MaxTorque = Vector3.new(math.huge, math.huge, math.huge)
+BodyGyro.P = 20000
+BodyGyro.D = 500
 
-local mode = (UIS.GamepadEnabled and not UIS.KeyboardEnabled) and "mando" or "pc"
-local ready = false
+local Sound1 = Instance.new("Sound")
+Sound1.Name = "FlyWind"
+Sound1.SoundId = "rbxassetid://3308152153"
+Sound1.Looped = true
+Sound1.Volume = WindSoundEnabled and 0.5 or 0
+Sound1.Parent = Root
 
--- ========== GUI (aparece primero) ==========
-local parent = (gethui and gethui()) or game:GetService("CoreGui")
-if parent:FindFirstChild("SupermanFly") then parent.SupermanFly:Destroy() end
-local gui = Instance.new("ScreenGui", parent)
-gui.Name = "SupermanFly"
-gui.ResetOnSpawn = false
-
-local menu = Instance.new("Frame", gui)
-menu.Size = UDim2.new(0, 210, 0, 132)
-menu.Position = UDim2.new(0.02, 0, 0.4, 0)
-menu.BackgroundColor3 = Color3.fromRGB(20, 30, 60)
-menu.BorderSizePixel = 0
-menu.Active = true
-menu.Draggable = true
-Instance.new("UICorner", menu).CornerRadius = UDim.new(0, 10)
-
-local title = Instance.new("TextLabel", menu)
-title.Size = UDim2.new(1, -70, 0, 28)
-title.Position = UDim2.new(0, 10, 0, 0)
-title.BackgroundTransparency = 1
-title.Text = "Supermanbenyi"
-title.TextXAlignment = Enum.TextXAlignment.Left
-title.TextColor3 = Color3.fromRGB(255, 220, 60)
-title.Font = Enum.Font.GothamBold
-title.TextSize = 14
-
-local function smallBtn(text, xOffset, color)
-    local b = Instance.new("TextButton", menu)
-    b.Size = UDim2.new(0, 26, 0, 22)
-    b.Position = UDim2.new(1, xOffset, 0, 4)
-    b.BackgroundColor3 = color
-    b.Text = text
-    b.TextColor3 = Color3.new(1, 1, 1)
-    b.Font = Enum.Font.GothamBold
-    b.TextSize = 16
-    b.BorderSizePixel = 0
-    Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
-    return b
-end
-local minBtn = smallBtn("-", -58, Color3.fromRGB(70, 80, 120))
-local closeBtn = smallBtn("X", -30, Color3.fromRGB(190, 40, 50))
-
--- Pestañas PC / Mando
-local function tabBtn(text, x)
-    local b = Instance.new("TextButton", menu)
-    b.Size = UDim2.new(0.5, -15, 0, 24)
-    b.Position = UDim2.new(x, x == 0 and 10 or 5, 0, 32)
-    b.Text = text
-    b.TextColor3 = Color3.new(1, 1, 1)
-    b.Font = Enum.Font.GothamBold
-    b.TextSize = 13
-    b.BorderSizePixel = 0
-    Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
-    return b
-end
-local pcTab = tabBtn("PC", 0)
-local mandoTab = tabBtn("Mando", 0.5)
-
-local btn = Instance.new("TextButton", menu)
-btn.Size = UDim2.new(1, -20, 0, 38)
-btn.Position = UDim2.new(0, 10, 0, 62)
-btn.Text = "Fly: OFF"
-btn.BackgroundColor3 = Color3.fromRGB(30, 70, 160)
-btn.TextColor3 = Color3.new(1, 1, 1)
-btn.Font = Enum.Font.GothamBold
-btn.TextSize = 16
-btn.BorderSizePixel = 0
-Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
-
-local hint = Instance.new("TextLabel", menu)
-hint.Size = UDim2.new(1, 0, 0, 20)
-hint.Position = UDim2.new(0, 0, 0, 106)
-hint.BackgroundTransparency = 1
-hint.TextColor3 = Color3.fromRGB(170, 180, 220)
-hint.Font = Enum.Font.Gotham
-hint.TextSize = 12
-
-local function keyName(k)
-    return (k.Name:gsub("Button", ""))
+-- ============ ANIMACIONES (solo si pusiste un ID válido) ============
+local function loadAnim(id)
+	if not string.match(id, "%d+") then return nil end
+	local anim = Instance.new("Animation")
+	anim.AnimationId = id
+	local animator = Humanoid:FindFirstChildOfClass("Animator") or Humanoid:WaitForChild("Animator")
+	local ok, track = pcall(function()
+		return animator:LoadAnimation(anim)
+	end)
+	return ok and track or nil
 end
 
-local function refreshUI()
-    local on = Color3.fromRGB(200, 30, 40)
-    local off = Color3.fromRGB(55, 65, 100)
-    pcTab.BackgroundColor3 = (mode == "pc") and on or off
-    mandoTab.BackgroundColor3 = (mode == "mando") and on or off
-    if not ready then
-        hint.Text = "Cargando animaciones..."
-    else
-        local k = KEYS[mode]
-        hint.Text = keyName(k.on) .. " = volar   |   " .. keyName(k.off) .. " = apagar"
-    end
+local HoverTrack = loadAnim(HoverAnimID)
+local FlyTrack = loadAnim(FlyAnimID)
+
+local function play(track, ...)
+	if track then track:Play(...) end
 end
-refreshUI()
+local function stop(track)
+	if track then track:Stop() end
+end
 
-pcTab.MouseButton1Click:Connect(function() mode = "pc" refreshUI() end)
-mandoTab.MouseButton1Click:Connect(function() mode = "mando" refreshUI() end)
+-- ============ ESTADO ============
+local Flying = false
+local Moving = false
+local Destroyed = false
+local connections = {}
 
--- Logo flotante "S" (menú minimizado)
-local logo = Instance.new("TextButton", gui)
-logo.Size = UDim2.new(0, 50, 0, 50)
-logo.Visible = false
-logo.Text = "S"
-logo.BackgroundColor3 = Color3.fromRGB(200, 30, 40)
-logo.TextColor3 = Color3.fromRGB(255, 220, 60)
-logo.Font = Enum.Font.GothamBlack
-logo.TextSize = 30
-logo.BorderSizePixel = 0
-logo.Active = true
-logo.Draggable = true
-Instance.new("UICorner", logo).CornerRadius = UDim.new(1, 0)
-local stroke = Instance.new("UIStroke", logo)
-stroke.Color = Color3.fromRGB(255, 220, 60)
+local function getDirection()
+	if Humanoid.MoveDirection == Vector3.zero then
+		return Vector3.zero
+	end
+	local cf = Camera.CFrame
+	local flat = CFrame.new(cf.Position, cf.Position + Vector3.new(cf.LookVector.X, 0, cf.LookVector.Z))
+	local dir = (cf * CFrame.new(flat:VectorToObjectSpace(Humanoid.MoveDirection))).Position - cf.Position
+	if dir.Magnitude == 0 then return Vector3.zero end
+	return dir.Unit
+end
+
+local function setMoving(value)
+	if value == Moving then return end
+	Moving = value
+	if value then
+		TweenService:Create(Camera, TweenInfo.new(0.5), {FieldOfView = 100}):Play()
+		stop(HoverTrack)
+		play(FlyTrack)
+		Sound1:Play()
+	else
+		TweenService:Create(Camera, TweenInfo.new(0.5), {FieldOfView = 70}):Play()
+		stop(FlyTrack)
+		Sound1:Stop()
+		play(HoverTrack)
+	end
+end
+
+local statusLabel -- se define con la GUI
+
+local function updateStatus()
+	if not statusLabel then return end
+	if Flying then
+		statusLabel.Text = "Vuelo: ENCENDIDO"
+		statusLabel.TextColor3 = Color3.fromRGB(90, 220, 120)
+	else
+		statusLabel.Text = "Vuelo: APAGADO"
+		statusLabel.TextColor3 = Color3.fromRGB(230, 90, 90)
+	end
+end
+
+local function setFlying(state)
+	if Destroyed or state == Flying then return end
+	Flying = state
+
+	if state then
+		Humanoid:SetStateEnabled(Enum.HumanoidStateType.Running, false)
+		Humanoid:SetStateEnabled(Enum.HumanoidStateType.Climbing, false)
+		Humanoid:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
+		Humanoid:SetStateEnabled(Enum.HumanoidStateType.Freefall, false)
+		local running = Root:FindFirstChild("Running")
+		if running then running.Volume = 0 end
+		Humanoid:ChangeState(Enum.HumanoidStateType.Flying)
+		BodyVelocity.Parent = Root
+		BodyGyro.Parent = Root
+		play(HoverTrack, 0.1, 1, 1)
+	else
+		setMoving(false)
+		Humanoid:SetStateEnabled(Enum.HumanoidStateType.Running, true)
+		Humanoid:SetStateEnabled(Enum.HumanoidStateType.Climbing, true)
+		Humanoid:SetStateEnabled(Enum.HumanoidStateType.FallingDown, true)
+		Humanoid:SetStateEnabled(Enum.HumanoidStateType.Freefall, true)
+		local running = Root:FindFirstChild("Running")
+		if running then running.Volume = 0.65 end
+		Humanoid:ChangeState(Enum.HumanoidStateType.Running)
+		BodyVelocity.Velocity = Vector3.zero
+		BodyVelocity.Parent = nil
+		BodyGyro.Parent = nil
+		stop(HoverTrack)
+		stop(FlyTrack)
+		Sound1:Stop()
+	end
+	updateStatus()
+end
+
+-- ============ GUI ============
+local old = player.PlayerGui:FindFirstChild("SupermanFlyGui")
+if old then old:Destroy() end
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "SupermanFlyGui"
+gui.ResetOnSpawn = true
+gui.Parent = player:WaitForChild("PlayerGui")
+
+local TITLE_H = 30
+local FULL_SIZE = UDim2.new(0, 230, 0, 160)
+local MIN_SIZE = UDim2.new(0, 230, 0, TITLE_H)
+
+local main = Instance.new("Frame")
+main.Name = "Main"
+main.Size = FULL_SIZE
+main.Position = UDim2.new(0, 30, 0.5, -80)
+main.BackgroundColor3 = Color3.fromRGB(25, 28, 40)
+main.BorderSizePixel = 0
+main.ClipsDescendants = true
+main.Parent = gui
+Instance.new("UICorner", main).CornerRadius = UDim.new(0, 8)
+
+local stroke = Instance.new("UIStroke", main)
+stroke.Color = Color3.fromRGB(60, 120, 255)
 stroke.Thickness = 2
 
+-- Barra de título
+local titleBar = Instance.new("Frame")
+titleBar.Size = UDim2.new(1, 0, 0, TITLE_H)
+titleBar.BackgroundColor3 = Color3.fromRGB(40, 90, 200)
+titleBar.BorderSizePixel = 0
+titleBar.Parent = main
+
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1, -70, 1, 0)
+title.Position = UDim2.new(0, 10, 0, 0)
+title.BackgroundTransparency = 1
+title.Text = "Superman fly anims"
+title.TextColor3 = Color3.new(1, 1, 1)
+title.Font = Enum.Font.GothamBold
+title.TextSize = 14
+title.TextXAlignment = Enum.TextXAlignment.Left
+title.Parent = titleBar
+
+local function makeButton(parent, text, size, pos, color)
+	local b = Instance.new("TextButton")
+	b.Size = size
+	b.Position = pos
+	b.BackgroundColor3 = color
+	b.BorderSizePixel = 0
+	b.Text = text
+	b.TextColor3 = Color3.new(1, 1, 1)
+	b.Font = Enum.Font.GothamBold
+	b.TextSize = 16
+	b.AutoButtonColor = true
+	b.Parent = parent
+	Instance.new("UICorner", b).CornerRadius = UDim.new(0, 5)
+	return b
+end
+
+local minBtn = makeButton(titleBar, "-", UDim2.new(0, 26, 0, 22), UDim2.new(1, -62, 0, 4), Color3.fromRGB(70, 70, 90))
+local closeBtn = makeButton(titleBar, "X", UDim2.new(0, 26, 0, 22), UDim2.new(1, -32, 0, 4), Color3.fromRGB(200, 50, 50))
+
+-- Cuerpo
+local body = Instance.new("Frame")
+body.Size = UDim2.new(1, 0, 1, -TITLE_H)
+body.Position = UDim2.new(0, 0, 0, TITLE_H)
+body.BackgroundTransparency = 1
+body.Parent = main
+
+statusLabel = Instance.new("TextLabel")
+statusLabel.Size = UDim2.new(1, -20, 0, 24)
+statusLabel.Position = UDim2.new(0, 10, 0, 8)
+statusLabel.BackgroundTransparency = 1
+statusLabel.Font = Enum.Font.GothamBold
+statusLabel.TextSize = 15
+statusLabel.Parent = body
+
+local speedTitle = Instance.new("TextLabel")
+speedTitle.Size = UDim2.new(1, -20, 0, 18)
+speedTitle.Position = UDim2.new(0, 10, 0, 38)
+speedTitle.BackgroundTransparency = 1
+speedTitle.Text = "Velocidad de vuelo"
+speedTitle.TextColor3 = Color3.fromRGB(200, 200, 215)
+speedTitle.Font = Enum.Font.Gotham
+speedTitle.TextSize = 13
+speedTitle.Parent = body
+
+local speedDown = makeButton(body, "-", UDim2.new(0, 40, 0, 30), UDim2.new(0, 20, 0, 60), Color3.fromRGB(60, 100, 220))
+local speedUp = makeButton(body, "+", UDim2.new(0, 40, 0, 30), UDim2.new(1, -60, 0, 60), Color3.fromRGB(60, 100, 220))
+
+local speedLabel = Instance.new("TextLabel")
+speedLabel.Size = UDim2.new(1, -140, 0, 30)
+speedLabel.Position = UDim2.new(0, 70, 0, 60)
+speedLabel.BackgroundTransparency = 1
+speedLabel.Text = tostring(Speed)
+speedLabel.TextColor3 = Color3.new(1, 1, 1)
+speedLabel.Font = Enum.Font.GothamBold
+speedLabel.TextSize = 18
+speedLabel.Parent = body
+
+local hint = Instance.new("TextLabel")
+hint.Size = UDim2.new(1, -20, 0, 20)
+hint.Position = UDim2.new(0, 10, 0, 100)
+hint.BackgroundTransparency = 1
+hint.Text = "Q = prender   |   E = apagar"
+hint.TextColor3 = Color3.fromRGB(150, 160, 190)
+hint.Font = Enum.Font.Gotham
+hint.TextSize = 12
+hint.Parent = body
+
+updateStatus()
+
+-- ============ BOTONES ============
+local minimized = false
 minBtn.MouseButton1Click:Connect(function()
-    logo.Position = menu.Position
-    menu.Visible = false
-    logo.Visible = true
-end)
-logo.MouseButton1Click:Connect(function()
-    menu.Position = logo.Position
-    logo.Visible = false
-    menu.Visible = true
+	minimized = not minimized
+	body.Visible = not minimized
+	main.Size = minimized and MIN_SIZE or FULL_SIZE
+	minBtn.Text = minimized and "+" or "-"
 end)
 
--- ========== Animaciones ==========
-local ids = {}
-local tracks, current = {}, nil
-
-local function loadTracks(char)
-    tracks, current = {}, nil
-    local hum = char:WaitForChild("Humanoid")
-    local animator = hum:FindFirstChildOfClass("Animator") or Instance.new("Animator", hum)
-    for name, id in pairs(ids) do
-        if id then
-            local a = Instance.new("Animation")
-            a.AnimationId = "rbxassetid://" .. id
-            local ok, t = pcall(function() return animator:LoadAnimation(a) end)
-            if ok and t then
-                t.Priority = Enum.AnimationPriority.Action4
-                t.Looped = true
-                tracks[name] = t
-            end
-        end
-    end
-end
-
-local function play(name)
-    if current == name then return end
-    if current and tracks[current] then tracks[current]:Stop(0.2) end
-    current = name
-    if name and tracks[name] then tracks[name]:Play(0.2) end
-end
-
--- ========== Lectura de movimiento (3 fuentes) ==========
-local controls
-pcall(function() controls = require(player.PlayerScripts.PlayerModule):GetControls() end)
-
-local function getMove(hum)
-    local cf = camera.CFrame
-
-    -- 1) Control module de Roblox (joystick / teclado / mando)
-    if controls then
-        local ok, v = pcall(function() return controls:GetMoveVector() end)
-        if ok and v and (v.X ~= 0 or v.Z ~= 0) then
-            return cf.RightVector * v.X + cf.LookVector * (-v.Z)
-        end
-    end
-
-    -- 2) MoveDirection del humanoide
-    local md = hum.MoveDirection
-    if md.Magnitude > 0.05 then
-        local look = Vector3.new(cf.LookVector.X, 0, cf.LookVector.Z)
-        local right = Vector3.new(cf.RightVector.X, 0, cf.RightVector.Z)
-        if look.Magnitude > 0.01 then look = look.Unit end
-        if right.Magnitude > 0.01 then right = right.Unit end
-        return cf.LookVector * md:Dot(look) + cf.RightVector * md:Dot(right)
-    end
-
-    -- 3) Teclas WASD
-    local x, z = 0, 0
-    if UIS:IsKeyDown(Enum.KeyCode.W) then z = z - 1 end
-    if UIS:IsKeyDown(Enum.KeyCode.S) then z = z + 1 end
-    if UIS:IsKeyDown(Enum.KeyCode.A) then x = x - 1 end
-    if UIS:IsKeyDown(Enum.KeyCode.D) then x = x + 1 end
-    return cf.RightVector * x + cf.LookVector * (-z)
-end
-
--- ========== Vuelo ==========
-local flying, landed = false, false
-local bv, bg, conn, landConn, charConn, inputConn
-local startTime = 0
-
-local function cleanFly()
-    if conn then conn:Disconnect() conn = nil end
-    if bv then bv:Destroy() bv = nil end
-    if bg then bg:Destroy() bg = nil end
-end
-
-local function restoreHum()
-    local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
-    if hum then hum.AutoRotate = true end
-end
-
-local function landNow()
-    flying, landed = false, true
-    cleanFly()
-    restoreHum()
-    btn.Text = "Fly: OFF"
-    play("land")
-end
-
-local function stopFly()
-    flying = false
-    cleanFly()
-    restoreHum()
-    btn.Text = "Fly: OFF"
-    play(nil)
-end
-
-local function startFly()
-    if flying then return end
-    local char = player.Character
-    local hrp = char and char:FindFirstChild("HumanoidRootPart")
-    local hum = char and char:FindFirstChildOfClass("Humanoid")
-    if not (hrp and hum) then return end
-    flying, landed = true, false
-    startTime = tick()
-    btn.Text = "Fly: ON"
-    hum.AutoRotate = false
-
-    -- pequeño impulso para despegar del suelo
-    hrp.CFrame = hrp.CFrame + Vector3.new(0, 3, 0)
-
-    bv = Instance.new("BodyVelocity")
-    bv.MaxForce = Vector3.new(9e9, 9e9, 9e9)
-    bv.Velocity = Vector3.zero
-    bv.Parent = hrp
-    bg = Instance.new("BodyGyro")
-    bg.MaxTorque = Vector3.new(9e9, 9e9, 9e9)
-    bg.P = 9e4
-    bg.CFrame = hrp.CFrame
-    bg.Parent = hrp
-
-    local params = RaycastParams.new()
-    params.FilterType = Enum.RaycastFilterType.Exclude
-    params.FilterDescendantsInstances = { char }
-
-    conn = RunService.RenderStepped:Connect(function()
-        local ok, err = pcall(function()
-            if not hrp.Parent then stopFly() return end
-            local dir = getMove(hum)
-            local moving = dir.Magnitude > 0.1
-            local vel = moving and dir.Unit * SPEED or Vector3.zero
-
-            if bv then bv.Velocity = vel end
-            hrp.AssemblyLinearVelocity = vel
-
-            local cf = camera.CFrame
-            local flat = Vector3.new(cf.LookVector.X, 0, cf.LookVector.Z)
-            if bg and flat.Magnitude > 0.01 then
-                bg.CFrame = CFrame.lookAt(hrp.Position, hrp.Position + flat)
-            end
-
-            play(moving and "flyRun" or "flyIdle")
-
-            -- aterrizaje automático al bajar cerca del suelo
-            if tick() - startTime > 1.5 and vel.Y < -1 then
-                local dist = hum.HipHeight + hrp.Size.Y / 2 + 2
-                if workspace:Raycast(hrp.Position, Vector3.new(0, -dist, 0), params) then
-                    landNow()
-                end
-            end
-        end)
-        if not ok then warn("[Supermanbenyi] error:", err) end
-    end)
-end
-
-btn.MouseButton1Click:Connect(function()
-    if flying then stopFly() else startFly() end
+speedDown.MouseButton1Click:Connect(function()
+	Speed = math.max(SPEED_MIN, Speed - SPEED_STEP)
+	speedLabel.Text = tostring(Speed)
 end)
 
--- Teclas según el modo elegido (PC o Mando)
-inputConn = UIS.InputBegan:Connect(function(input, gp)
-    if mode == "pc" and gp then return end
-    local k = KEYS[mode]
-    if input.KeyCode == k.on then
-        startFly()
-    elseif input.KeyCode == k.off then
-        if flying then stopFly() end
-    end
+speedUp.MouseButton1Click:Connect(function()
+	Speed = math.min(SPEED_MAX, Speed + SPEED_STEP)
+	speedLabel.Text = tostring(Speed)
 end)
 
--- Salir de la pose de aterrizaje al moverte
-landConn = RunService.Heartbeat:Connect(function()
-    if landed and not flying then
-        local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
-        if hum and hum.MoveDirection.Magnitude > 0.1 then
-            landed = false
-            play(nil)
-        end
-    end
-end)
-
--- Respawn
-local function onChar(char)
-    flying, landed = false, false
-    cleanFly()
-    btn.Text = "Fly: OFF"
-    if ready then task.spawn(loadTracks, char) end
-end
-charConn = player.CharacterAdded:Connect(onChar)
-
--- Cerrar todo
-_G.SupermanFlyCleanup = function()
-    pcall(stopFly)
-    if landConn then landConn:Disconnect() end
-    if charConn then charConn:Disconnect() end
-    if inputConn then inputConn:Disconnect() end
-    gui:Destroy()
-end
 closeBtn.MouseButton1Click:Connect(function()
-    _G.SupermanFlyCleanup()
+	-- Apaga todo y elimina el menú
+	setFlying(false)
+	Destroyed = true
+	for _, c in ipairs(connections) do
+		c:Disconnect()
+	end
+	BodyVelocity:Destroy()
+	BodyGyro:Destroy()
+	Sound1:Destroy()
+	gui:Destroy()
 end)
 
--- ========== Buscar animaciones en segundo plano ==========
-task.spawn(function()
-    local function fetch(url)
-        local ok, res = pcall(function() return game:HttpGet(url) end)
-        if ok and res and #res > 0 then return res end
-        local req = request or http_request or (syn and syn.request)
-        if req then
-            local ok2, r = pcall(req, { Url = url, Method = "GET" })
-            if ok2 and r and r.Body then return r.Body end
-        end
-    end
+-- ============ ARRASTRAR EL MENÚ DESDE LA BARRA DE TÍTULO ============
+do
+	local dragging, dragStart, startPos
+	titleBar.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			dragStart = input.Position
+			startPos = main.Position
+		end
+	end)
+	UIS.InputChanged:Connect(function(input)
+		if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+			local delta = input.Position - dragStart
+			main.Position = UDim2.new(
+				startPos.X.Scale, startPos.X.Offset + delta.X,
+				startPos.Y.Scale, startPos.Y.Offset + delta.Y
+			)
+		end
+	end)
+	UIS.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = false
+		end
+	end)
+end
 
-    local function getItems(bundleId)
-        local body = fetch("https://catalog.roblox.com/v1/bundles/" .. bundleId .. "/details")
-        if not body then return {} end
-        local ok, data = pcall(function() return HttpService:JSONDecode(body) end)
-        if not ok or not data or not data.items then return {} end
-        local items = {}
-        for _, it in ipairs(data.items) do
-            if it.type == "Asset" then table.insert(items, it) end
-        end
-        return items
-    end
+-- ============ TECLAS: Q prende, E apaga ============
+table.insert(connections, UIS.InputBegan:Connect(function(input, gameProcessed)
+	if gameProcessed or Destroyed then return end
+	if input.KeyCode == KEY_ON then
+		setFlying(true)
+	elseif input.KeyCode == KEY_OFF then
+		setFlying(false)
+	end
+end))
 
-    local function find(items, key)
-        for _, it in ipairs(items) do
-            if it.name:lower():find(key, 1, true) then return it end
-        end
-    end
+-- ============ LOOP DE VUELO ============
+table.insert(connections, RunService.RenderStepped:Connect(function()
+	if Destroyed or not Flying then return end
 
-    local flyItems, landItems = getItems(FLY_BUNDLE), getItems(LAND_BUNDLE)
-    for _, it in ipairs(flyItems) do print("[FLY]", it.id, it.name) end
-    for _, it in ipairs(landItems) do print("[LAND]", it.id, it.name) end
+	Humanoid:ChangeState(Enum.HumanoidStateType.Flying)
+	BodyGyro.CFrame = Camera.CFrame
 
-    local idle = find(flyItems, "idle")
-    local run = find(flyItems, "run") or find(flyItems, "walk")
-    local land = find(landItems, LAND_SLOT) or landItems[1]
+	local dir = getDirection()
+	setMoving(dir ~= Vector3.zero)
 
-    ids.flyIdle = OVERRIDE.flyIdle or (idle and idle.id)
-    ids.flyRun = OVERRIDE.flyRun or (run and run.id)
-    ids.land = OVERRIDE.land or (land and land.id)
-    ready = true
+	local target = dir * Speed
+	BodyVelocity.Velocity = BodyVelocity.Velocity:Lerp(target, 0.2)
+end))
 
-    if not gui.Parent then return end
-    if player.Character then loadTracks(player.Character) end
-    refreshUI()
+-- Si el personaje muere, limpiar
+Humanoid.Died:Connect(function()
+	Destroyed = true
+	for _, c in ipairs(connections) do
+		c:Disconnect()
+	end
+	Camera.FieldOfView = 70
 end)
