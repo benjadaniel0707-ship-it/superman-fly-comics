@@ -56,6 +56,7 @@ local packIds      = {}     -- Nombre -> AnimationId
 local packTracks   = {}     -- Nombre -> AnimationTrack
 local currentPack  = nil
 local packEnabled  = true
+local heroicOn     = false
 
 local function classify(name)
 	name = tostring(name):lower()
@@ -153,7 +154,7 @@ end)
 local function setPackState(state)
 	if not flyEnabled then return end
 	local key = PACK[state]
-	local t = packEnabled and not currentTrack and packTracks[key] or nil
+	local t = packEnabled and not heroicOn and not currentTrack and packTracks[key] or nil
 	if t == currentPack then return end
 	if currentPack then currentPack:Stop(0.2) end
 	currentPack = t
@@ -163,6 +164,79 @@ end
 local function stopPack()
 	for _, t in pairs(packTracks) do pcall(function() t:Stop(0.1) end) end
 	packTracks, currentPack = {}, nil
+end
+
+---------------------------------------------------------------------
+-- EMOTE PUNCH (catálogo 86556958399307) - solo animación visual
+---------------------------------------------------------------------
+local PUNCH_ASSET = 86556958399307
+local PUNCH_MANUAL_ID = ""   -- opcional: "rbxassetid://..." si no se resuelve solo
+local punchId, punchTrack, punchHum = nil, nil, nil
+
+task.spawn(function()
+	if PUNCH_MANUAL_ID ~= "" then punchId = PUNCH_MANUAL_ID
+	else punchId = animIdFromAsset(PUNCH_ASSET) end
+end)
+
+local function playPunch()
+	local hum = getHum()
+	if not hum or not punchId then return end
+	if not punchTrack or punchHum ~= hum then
+		local animator = hum:FindFirstChildOfClass("Animator") or hum:WaitForChild("Animator", 3)
+		if not animator then return end
+		local ok, t = pcall(function()
+			local a = Instance.new("Animation")
+			a.AnimationId = punchId
+			local tr = animator:LoadAnimation(a)
+			tr.Priority = Enum.AnimationPriority.Action4
+			tr.Looped = false
+			return tr
+		end)
+		if not ok or not t then return end
+		punchTrack, punchHum = t, hum
+	end
+	punchTrack:Play(0.1)
+end
+
+---------------------------------------------------------------------
+-- IMPULSO HEROICO (animación Superman Flying, catálogo 93285279409034)
+---------------------------------------------------------------------
+local HEROIC_ASSET     = 93285279409034
+local HEROIC_MANUAL_ID = ""   -- opcional: "rbxassetid://..." si no se resuelve solo
+local HEROIC_MULT      = 2    -- cuánto más rápido vuelas con el impulso
+local heroicId, heroicTrack, heroicHum = nil, nil, nil
+
+task.spawn(function()
+	if HEROIC_MANUAL_ID ~= "" then heroicId = HEROIC_MANUAL_ID
+	else heroicId = animIdFromAsset(HEROIC_ASSET) end
+end)
+
+local function ensureHeroic()
+	local hum = getHum()
+	if not hum or not heroicId then return nil end
+	if heroicTrack and heroicHum == hum then return heroicTrack end
+	local animator = hum:FindFirstChildOfClass("Animator") or hum:WaitForChild("Animator", 3)
+	if not animator then return nil end
+	local ok, t = pcall(function()
+		local a = Instance.new("Animation")
+		a.AnimationId = heroicId
+		local tr = animator:LoadAnimation(a)
+		tr.Priority = Enum.AnimationPriority.Action4
+		tr.Looped = true
+		return tr
+	end)
+	if ok and t then heroicTrack, heroicHum = t, hum return t end
+end
+
+local function setHeroicPlaying(want)
+	pcall(function()
+		if want then
+			local t = ensureHeroic()
+			if t and not t.IsPlaying then t:Play(0.2) end
+		elseif heroicTrack and heroicTrack.IsPlaying then
+			heroicTrack:Stop(0.2)
+		end
+	end)
 end
 
 ---------------------------------------------------------------------
@@ -302,7 +376,7 @@ packBtn.MouseButton1Click:Connect(togglePack)
 
 new("TextLabel", {
 	Size = UDim2.new(1, -28, 0, 34), Position = UDim2.new(0, 14, 1, -50),
-	BackgroundTransparency = 1, Text = "WASD / pad  ·  Ctrl turbo  ·  E on  ·  Q off  ·  G pack  ·  F menú",
+	BackgroundTransparency = 1, Text = "WASD / pad  ·  Ctrl turbo  ·  E on  ·  Q off  ·  R punch  ·  G pack  ·  F menú",
 	Font = Enum.Font.Gotham, TextSize = 11, TextColor3 = Color3.fromRGB(110, 125, 150), TextWrapped = true,
 }, panel)
 
@@ -314,7 +388,7 @@ local earlyConns = {}
 local MINSPD, MAXSPD = 0.5, 500
 
 local ctrl = new("Frame", {
-	Size = UDim2.fromOffset(260, 130), Position = UDim2.new(0.5, -130, 0, 56),
+	Size = UDim2.fromOffset(260, 192), Position = UDim2.new(0.5, -130, 0, 56),
 	BackgroundColor3 = Color3.fromRGB(10, 13, 22), BackgroundTransparency = 0.1,
 }, gui)
 corner(ctrl, 12) stroke(ctrl, Color3.fromRGB(50, 120, 230), 1.5, 0.25)
@@ -348,7 +422,7 @@ local minimized = false
 minBtn.MouseButton1Click:Connect(function()
 	minimized = not minimized
 	body.Visible = not minimized
-	ctrl.Size = UDim2.fromOffset(260, minimized and 26 or 130)
+	ctrl.Size = UDim2.fromOffset(260, minimized and 26 or 192)
 	minBtn.Text = minimized and "+" or "-"
 end)
 xBtn.MouseButton1Click:Connect(function()
@@ -442,6 +516,28 @@ table.insert(earlyConns, UserInputService.InputEnded:Connect(function(i)
 	end
 end))
 setSpeedT(sliderT)
+
+local punchBtn = new("TextButton", {
+	Size = UDim2.fromOffset(240, 26), Position = UDim2.fromOffset(10, 102),
+	BackgroundColor3 = Color3.fromRGB(40, 60, 110), Text = "PUNCH  [R]",
+	Font = Enum.Font.GothamBold, TextSize = 13, TextColor3 = Color3.new(1, 1, 1), AutoButtonColor = false,
+}, body)
+corner(punchBtn, 8)
+punchBtn.MouseButton1Click:Connect(playPunch)
+
+local heroicBtn = new("TextButton", {
+	Size = UDim2.fromOffset(240, 26), Position = UDim2.fromOffset(10, 132),
+	BackgroundColor3 = Color3.fromRGB(30, 40, 60), Text = "[   ]  Impulso heroico",
+	Font = Enum.Font.GothamBold, TextSize = 13, TextColor3 = Color3.fromRGB(200, 215, 235), AutoButtonColor = false,
+}, body)
+corner(heroicBtn, 8)
+heroicBtn.MouseButton1Click:Connect(function()
+	heroicOn = not heroicOn
+	heroicBtn.Text = heroicOn and "[ X ]  Impulso heroico" or "[   ]  Impulso heroico"
+	heroicBtn.BackgroundColor3 = heroicOn and Color3.fromRGB(35, 95, 190) or Color3.fromRGB(30, 40, 60)
+	heroicBtn.TextColor3 = heroicOn and Color3.new(1, 1, 1) or Color3.fromRGB(200, 215, 235)
+	if not heroicOn then setHeroicPlaying(false) end
+end)
 
 -- Controles táctiles
 local touch = new("Frame", {
@@ -585,6 +681,7 @@ local function activate()
 		if held.Down then dir -= Vector3.yAxis end
 
 		local speed = held.Turbo and CONFIG.TurboSpeed or CONFIG.BaseSpeed
+		if heroicOn then speed = speed * HEROIC_MULT end
 		local target = dir.Magnitude > 0 and dir.Unit * speed or Vector3.zero
 		lv.VectorVelocity = lv.VectorVelocity:Lerp(target, math.clamp(CONFIG.Accel * dt, 0, 1))
 
@@ -600,6 +697,7 @@ local function activate()
 			else state = "Forward" end
 		end
 		setPackState(state)
+		setHeroicPlaying(heroicOn)
 
 		local m = MODES[activeMode]
 		local roll = m.Roll + (m.Spin and (tick() * 400) % 360 or 0)
@@ -618,6 +716,7 @@ local function deactivate()
 	if loopConn then loopConn:Disconnect() loopConn = nil end
 	stopTrack() tracks = {}
 	stopPack()
+	setHeroicPlaying(false)
 	if lv then lv:Destroy() lv = nil end
 	if ao then ao:Destroy() ao = nil end
 	if trail then trail:Destroy() trail = nil end
@@ -671,6 +770,8 @@ table.insert(uiConns, UserInputService.InputBegan:Connect(function(input, proces
 		panel.Visible = not panel.Visible
 	elseif input.KeyCode == Enum.KeyCode.G then
 		togglePack()
+	elseif input.KeyCode == Enum.KeyCode.R then
+		playPunch()
 	elseif map[input.KeyCode] then
 		held[map[input.KeyCode]] = true
 	else
